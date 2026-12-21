@@ -105,6 +105,10 @@
 (in-package #:ultralisp/pipeline/checking)
 
 
+(defvar *defer-check-failure* nil
+  "Callback taking a check, traceback and duration and exiting the check transaction.")
+
+
 (defun perform-remotely (check &key (force nil force-p))
   "This function can be called manually to debug source checking."
   (let* ((perform-params (when force-p
@@ -116,59 +120,49 @@
     (with-fields (:check-id (mito:object-id check)
                   :lisp-implementation lisp-implementation)
       (with-log-unhandled ()
-        ;; Here we need to establish a connection
-        ;; to process each check in a separate transaction.
-        ;; This way, errors during some checks will not affect
-        ;; others:
-        (with-connection (:cached nil)
-          ;; This lock protects us from checking a version and binding
-          ;; it to the pending dist which is currently preparing to build
-          (with-lock (lock-name)
-            (with-fields (:source (ultralisp/models/source:params-to-string
-                                   (ultralisp/models/check:check->source check)))
-              (log:info "Submitting check to remote ~S worker"
-                        lisp-implementation)
-              (restart-case
-                  (let ((traceback nil))
-                    (handler-case
-                        (handler-bind
-                            ;; Usual errors will be processed inside the PERFORM2 function,
-                            ;; however, sometimes worker can crash hardly, and after 3
-                            ;; crashes it will raise error and propagate it to the Gearman
-                            ;; client. And here we'll catch it and mark check as failed.
-                            ;; Here we are using a separate DB connection because the current
-                            ;; one might be already closed.
-                            ((serious-condition
-                               (lambda (condition)
-                                 (setf traceback
-                                       (get-traceback condition))
-                                 (when (in-repl)
-                                   (invoke-debugger condition)))))
-                          (funcall 'submit-task
-                                   'perform2
-                                   :lisp-implementation lisp-implementation
-                                   :args (list* check
-                                                perform-params)))
-                      ;; We need to handle this state, this error only when the stack has unwound,
-                      ;; so that transaction in update-check-as-failed
-                      ;; don't conflict with the main transaction.
-                      (serious-condition (condition)
-                        (log:error "Marking check as failed because worker crashed hard" condition)
-                        (update-check-as-failed2 check
-                                                 traceback
-                                                 (float (/ (- (get-internal-real-time)
-                                                               started-at)
-                                                           internal-time-units-per-second))))))
-                (mark-check-as-failed ()
-                  :report "Mark check as failed"
-                  (log:error "Marking check as failed because worker crashed hard and user selected restart \"Mark check as failed\"")
-                  (update-check-as-failed2 check
-                                           "Check marked as failed because user has selected the \"Mark check as failed\" restart."
-                                           (float (/ (- (get-internal-real-time)
-                                                         started-at)
-                                                     internal-time-units-per-second)))))
-              (log:info "Worker returned from perform2")))))
-      (values))))
+        (let ((failure nil))
+          (block run-check
+            (flet ((defer-failure (failed-check traceback
+                                  &optional (processed-in
+                                              (float (/ (- (get-internal-real-time) started-at)
+                                                        internal-time-units-per-second))))
+                     (setf failure (list failed-check traceback processed-in))
+                     (return-from run-check)))
+              ;; Each check gets its own transaction so a failure can roll back
+              ;; any worker commands already applied for this check.
+              (with-connection (:cached nil)
+                ;; Serialize changes with preparation of the pending dist.
+                (with-lock (lock-name)
+                  (with-fields (:source (ultralisp/models/source:params-to-string
+                                         (check->source check)))
+                    (log:info "Submitting check to remote ~S worker" lisp-implementation)
+                    (let ((*defer-check-failure* #'defer-failure)
+                          (traceback nil))
+                      (restart-case
+                          (handler-case
+                              (handler-bind
+                                  ((serious-condition
+                                     (lambda (condition)
+                                       (setf traceback (get-traceback condition))
+                                       (when (in-repl)
+                                         (invoke-debugger condition)))))
+                                (funcall 'submit-task
+                                         'perform2
+                                         :lisp-implementation lisp-implementation
+                                         :args (list* check perform-params)))
+                            (serious-condition (condition)
+                              (log:error "Remote check failed" condition)
+                              (defer-failure check traceback)))
+                        (mark-check-as-failed ()
+                          :report "Mark check as failed"
+                          (defer-failure check
+                                         "Failed via the Mark check as failed restart."))))
+                    (log:info "Worker returned from perform2"))))))
+          ;; The non-local exit rolls back and closes the per-check connection
+          ;; before saving the failure on a different connection.
+          (when failure
+            (apply #'update-check-as-failed2 failure))))))
+  (values))
 
 
 (defun perform-pending-checks (&key (force nil force-given-p)
@@ -304,26 +298,22 @@
   (check-type check check2)
   (check-type traceback string)
   (check-type processed-in float)
-  (with-fields (:check-id (object-id check))
-    (log:info "Updating check as failed" check)
-
-    (increment-counter :checks-failed)
-
-    ;; Here we'll take a new connection to ensure, that
-    ;; check really be marked as failed even if there are some
-    ;; other commands which will cause rollback of the outer
-    ;; postgres connection:
-    (with-connection (:cached nil)
-      (with-transaction
-        (let ((project (check->project check)))
-          (with-fields (:project-name (project-name project))
-            (log:error "Check failed, disabling project" project traceback)
-            (setf (get-error check) traceback
-                  (get-processed-at check) (local-time:now)
-                  (get-processed-in check) processed-in)
-            (save-dao check)
-            (let ((source (check->source check)))
-              (set-source-last-check-failed source 1))))))))
+  (if *defer-check-failure*
+      (funcall *defer-check-failure* check traceback processed-in)
+      (with-fields (:check-id (object-id check))
+        (log:info "Updating check as failed" check)
+        (increment-counter :checks-failed)
+        (with-connection (:cached nil)
+          (with-transaction
+            (let ((project (check->project check)))
+              (with-fields (:project-name (project-name project))
+                (log:error "Check failed, disabling project" project traceback)
+                (setf (get-error check) traceback
+                      (get-processed-at check) (local-time:now)
+                      (get-processed-in check) processed-in)
+                (save-dao check)
+                (let ((source (check->source check)))
+                  (set-source-last-check-failed source 1)))))))))
 
 
 (defun perform2 (check2 &key (force (member (ultralisp/models/check:get-type check2)
