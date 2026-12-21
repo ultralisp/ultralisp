@@ -2,6 +2,11 @@
  ChangeLog
 ===========
 
+1.33.2 (2026-12-22)
+===================
+
+* Fixed a PostgreSQL lock wait that could hang project checks when a failed check tried to update a row still locked by its own transaction.
+
 1.33.1 (2026-05-05)
 ===================
 

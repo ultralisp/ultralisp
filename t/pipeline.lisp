@@ -1,6 +1,14 @@
 (defpackage #:ultralisp-test/pipeline
   (:use #:cl
         #:rove)
+  (:import-from #:cl-mock)
+  (:import-from #:mito)
+  (:import-from #:mito.dao)
+  (:import-from #:ultralisp/db)
+  (:import-from #:ultralisp/metrics)
+  (:import-from #:ultralisp/rpc/core)
+  (:import-from #:ultralisp/stats)
+  (:import-from #:ultralisp/utils)
   (:import-from #:hamcrest/rove
                 #:assert-that
                 #:contains
@@ -19,19 +27,113 @@
                 #:dist-equal
                 #:find-dist)
   (:import-from #:ultralisp/models/project
+                #:project-description
                 #:add-or-turn-on-project)
   (:import-from #:ultralisp/models/source
                 #:source-last-check-failed
                 #:create-new-source-version)
   (:import-from #:ultralisp/pipeline/checking
+                #:perform-remotely
                 #:update-check-as-failed2
                 #:update-check-as-successful2)
   (:import-from #:ultralisp/models/check
+                #:check2
+                #:check->project
+                #:get-check2-by-id
+                #:get-error
+                #:get-processed-at
+                #:get-processed-in
                 #:make-check)
   (:import-from #:ultralisp/models/versioned
                 #:refetch
                 #:object-version))
 (in-package #:ultralisp-test/pipeline)
+
+
+(deftest test-recording-remote-check-failure-releases-previous-update
+  ;; The fixture must be committed so both physical connections can see it.
+  (let ((schema nil)
+        (ultralisp/stats::*collector* nil)
+        (failure-message "Simulated error after applying the worker's result")
+        (worker-traceback "Failure reported by the worker"))
+    (ultralisp/metrics:initialize)
+    (unwind-protect
+         (let ((check
+                 (ultralisp/db:with-connection (:cached nil)
+                   (let* ((row (first (ultralisp/db:sql-fetch-all
+                                       "SELECT pg_backend_pid() AS pid")))
+                          (name (format nil "test_check_failure_~D" (getf row :|pid|))))
+                     (mito:execute-sql (format nil "CREATE SCHEMA ~A" name))
+                     (setf schema name))
+                   (mito:execute-sql (format nil "SET LOCAL search_path TO ~A" schema))
+                   (dolist (class '(ultralisp/models/project:project2
+                                    ultralisp/models/source:source
+                                    check2))
+                     (mapc #'mito:execute-sql (mito.dao:table-definition (find-class class))))
+                   (let* ((project (mito:create-dao 'ultralisp/models/project:project2
+                                                    :name "test/check-failure"
+                                                    :description ""))
+                          (source (mito:create-dao 'ultralisp/models/source:source
+                                                   :project-id (mito:object-id project)
+                                                   :project-version (object-version project)
+                                                   :type :github
+                                                   :params '(:user-or-org "test"
+                                                             :project "check-failure"))))
+                     (mito:create-dao 'check2
+                                      :source-id (mito:object-id source)
+                                      :source-version (object-version source)
+                                      :type :via-cron)))))
+           (cl-mock:with-mocks ()
+             (cl-mock:answer ultralisp/utils:in-repl nil)
+             (cl-mock:answer ultralisp/db::connect
+               (let ((mito:*connection* (cl-mock:call-previous)))
+                 (mito:execute-sql (format nil "SET search_path TO ~A" schema))
+                 (mito:execute-sql "SET lock_timeout TO '500ms'")
+                 mito:*connection*))
+             (cl-mock:answer ultralisp/rpc/core::gearman-call
+               (progn
+                 (update-check-as-successful2 check 0.1)
+                 (mito:execute-sql "UPDATE project2 SET description = 'Partial result'")
+                 (ultralisp/db:with-transaction
+                   (error "~A" failure-message)))
+               (list nil
+                     (list 'update-check-as-successful2 check 0.1)
+                     (list 'update-check-as-failed2 check worker-traceback 0.25))
+               (progn
+                 (update-check-as-successful2 check 0.1)
+                 (invoke-restart 'ultralisp/pipeline/checking::mark-check-as-failed))
+               (list t (list 'update-check-as-successful2 check 0.5)))
+
+             (testing "An exception rolls back applied changes before saving the failure"
+               (perform-remotely check)
+               (ultralisp/db:with-connection (:cached nil)
+                 (let ((saved-check (get-check2-by-id (mito:object-id check))))
+                   (ok (search failure-message (get-error saved-check)))
+                   (ok (string= "" (project-description (check->project saved-check)))))))
+
+             (testing "A worker failure command can update a row already changed by the check"
+               (perform-remotely check)
+               (ultralisp/db:with-connection (:cached nil)
+                 (let ((saved-check (get-check2-by-id (mito:object-id check))))
+                   (ok (string= worker-traceback (get-error saved-check)))
+                   (ok (= 0.25 (get-processed-in saved-check))))))
+
+             (testing "The manual failure restart also releases the row before saving"
+               (perform-remotely check)
+               (ultralisp/db:with-connection (:cached nil)
+                 (let ((saved-check (get-check2-by-id (mito:object-id check))))
+                   (ok (search "Mark check as failed restart" (get-error saved-check))))))
+
+             (testing "An ordinary worker response commits a successful check"
+               (perform-remotely check)
+               (ultralisp/db:with-connection (:cached nil)
+                 (let ((saved-check (get-check2-by-id (mito:object-id check))))
+                   (ok (null (get-error saved-check)))
+                   (ok (get-processed-at saved-check))
+                   (ok (= 0.5 (get-processed-in saved-check))))))))
+      (when schema
+        (ultralisp/db:with-connection (:cached nil)
+          (mito:execute-sql (format nil "DROP SCHEMA IF EXISTS ~A CASCADE" schema)))))))
 
 
 (deftest test-source-update-on-successful-check
