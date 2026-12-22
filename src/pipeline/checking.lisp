@@ -109,6 +109,14 @@
   "Callback taking a check, traceback and duration and exiting the check transaction.")
 
 
+(defmacro with-deferred-check-failure ((name (&rest args) &body handler-body)
+                                       &body body)
+  `(flet ((,name (,@args)
+            ,@handler-body))
+     (let ((*defer-check-failure* #'defer-failure))
+       ,@body)))
+
+
 (defun perform-remotely (check &key (force nil force-p))
   "This function can be called manually to debug source checking."
   (let* ((perform-params (when force-p
@@ -122,12 +130,12 @@
       (with-log-unhandled ()
         (let ((failure nil))
           (block run-check
-            (flet ((defer-failure (failed-check traceback
-                                  &optional (processed-in
-                                              (float (/ (- (get-internal-real-time) started-at)
-                                                        internal-time-units-per-second))))
-                     (setf failure (list failed-check traceback processed-in))
-                     (return-from run-check)))
+            (with-deferred-check-failure (defer-failure (failed-check traceback &optional (processed-in
+                                                                                           (float (/ (- (get-internal-real-time) started-at)
+                                                                                                     internal-time-units-per-second))))
+                                           (setf failure
+                                                 (list failed-check traceback processed-in))
+                                           (return-from run-check))
               ;; Each check gets its own transaction so a failure can roll back
               ;; any worker commands already applied for this check.
               (with-connection (:cached nil)
@@ -136,8 +144,7 @@
                   (with-fields (:source (ultralisp/models/source:params-to-string
                                          (check->source check)))
                     (log:info "Submitting check to remote ~S worker" lisp-implementation)
-                    (let ((*defer-check-failure* #'defer-failure)
-                          (traceback nil))
+                    (let ((traceback nil))
                       (restart-case
                           (handler-case
                               (handler-bind
@@ -156,12 +163,12 @@
                         (mark-check-as-failed ()
                           :report "Mark check as failed"
                           (defer-failure check
-                                         "Failed via the Mark check as failed restart."))))
+                            "Failed via the Mark check as failed restart."))))
                     (log:info "Worker returned from perform2"))))))
           ;; The non-local exit rolls back and closes the per-check connection
           ;; before saving the failure on a different connection.
           (when failure
-            (apply #'update-check-as-failed2 failure))))))
+            (apply #'update-check-as-failed failure))))))
   (values))
 
 
@@ -294,26 +301,39 @@
   (values))
 
 
-(defcommand update-check-as-failed2 (check traceback processed-in)
+(defcommand defer-updating-check-as-failed (check traceback processed-in)
   (check-type check check2)
   (check-type traceback string)
   (check-type processed-in float)
-  (if *defer-check-failure*
-      (funcall *defer-check-failure* check traceback processed-in)
-      (with-fields (:check-id (object-id check))
-        (log:info "Updating check as failed" check)
-        (increment-counter :checks-failed)
-        (with-connection (:cached nil)
-          (with-transaction
-            (let ((project (check->project check)))
-              (with-fields (:project-name (project-name project))
-                (log:error "Check failed, disabling project" project traceback)
-                (setf (get-error check) traceback
-                      (get-processed-at check) (local-time:now)
-                      (get-processed-in check) processed-in)
-                (save-dao check)
-                (let ((source (check->source check)))
-                  (set-source-last-check-failed source 1)))))))))
+
+  (with-fields (:check-id (object-id check))
+    (log:info "Deferring updating of check as failed" check)
+    
+    (unless *defer-check-failure*
+      (error "To make deferring available, wrap code with WITH-DEFERRED-CHECK-FAILER macro"))
+  
+    (funcall *defer-check-failure* check traceback processed-in)))
+
+
+(defun update-check-as-failed (check traceback processed-in)
+  (check-type check check2)
+  (check-type traceback string)
+  (check-type processed-in float)
+  
+  (with-fields (:check-id (object-id check))
+    (log:info "Updating check as failed" check)
+    (increment-counter :checks-failed)
+    (with-connection (:cached nil)
+      (with-transaction
+        (let ((project (check->project check)))
+          (with-fields (:project-name (project-name project))
+            (log:error "Check failed, disabling project" project traceback)
+            (setf (get-error check) traceback
+                  (get-processed-at check) (local-time:now)
+                  (get-processed-in check) processed-in)
+            (save-dao check)
+            (let ((source (check->source check)))
+              (set-source-last-check-failed source 1))))))))
 
 
 (defun perform2 (check2 &key (force (member (ultralisp/models/check:get-type check2)
@@ -336,11 +356,12 @@
           
           (let ((started-at (get-internal-real-time)))
             (handler-bind ((error (lambda (condition)
-                                    (update-check-as-failed2 check2
-                                                             (get-traceback condition)
-                                                             (float (/ (- (get-internal-real-time)
-                                                                           started-at)
-                                                                       internal-time-units-per-second)))
+                                    (defer-updating-check-as-failed
+                                        check2
+                                        (get-traceback condition)
+                                      (float (/ (- (get-internal-real-time)
+                                                    started-at)
+                                                internal-time-units-per-second)))
                                     (if (in-repl)
                                         (invoke-debugger condition)
                                         (return-from perform2)))))

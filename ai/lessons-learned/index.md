@@ -40,6 +40,7 @@ Each file in this directory covers one concrete lesson. Files are named descript
 | [css-colors-in-variables.md](css-colors-in-variables.md) | CSS-цвета и стили — выносить в переменные |
 | [mito-migrations-schema.md](mito-migrations-schema.md) | Keep `db/schema.sql` in sync with migrations |
 | [postgres-row-lock-regression.md](postgres-row-lock-regression.md) | Reproduce PostgreSQL row lock conflicts across two connections |
+| [quickdist-babel-octet-stream.md](quickdist-babel-octet-stream.md) | Use an explicit octet stream for archive contents |
 
 ---
 

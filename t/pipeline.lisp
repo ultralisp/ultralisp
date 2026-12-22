@@ -34,7 +34,8 @@
                 #:create-new-source-version)
   (:import-from #:ultralisp/pipeline/checking
                 #:perform-remotely
-                #:update-check-as-failed2
+                #:defer-updating-check-as-failed
+                #:update-check-as-failed
                 #:update-check-as-successful2)
   (:import-from #:ultralisp/models/check
                 #:check2
@@ -98,7 +99,7 @@
                    (error "~A" failure-message)))
                (list nil
                      (list 'update-check-as-successful2 check 0.1)
-                     (list 'update-check-as-failed2 check worker-traceback 0.25))
+                     (list 'defer-updating-check-as-failed check worker-traceback 0.25))
                (progn
                  (update-check-as-successful2 check 0.1)
                  (invoke-restart 'ultralisp/pipeline/checking::mark-check-as-failed))
@@ -173,11 +174,11 @@
         
             ;; This is a check which will simulate an error
             (testing "Updating the check"
-              (update-check-as-failed2 check
-                                       ;; traceback
-                                       "Some error"
-                                       ;; processed-in
-                                       0.1))
+              (update-check-as-failed check
+                                      ;; traceback
+                                      "Some error"
+                                      ;; processed-in
+                                      0.1))
             ;; And to switch dist into a READY state again
             (build-dists)
 

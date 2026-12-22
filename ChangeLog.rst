@@ -2,6 +2,11 @@
  ChangeLog
 ===========
 
+1.33.3 (2026-12-22)
+===================
+
+* Refactored code for check failure handling.
+
 1.33.2 (2026-12-22)
 ===================
 
