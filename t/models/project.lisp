@@ -201,11 +201,11 @@
                 (ok (not (ultralisp/models/source::source-last-check-failed source))))
              
               (testing "Now we emulate a situation when project's check was failed"
-                (ultralisp/pipeline/checking::update-check-as-failed2 check
-                                                                      ;; traceback
-                                                                      "Some error"
-                                                                      ;; processed-in
-                                                                      0.1)
+                (ultralisp/pipeline/checking::update-check-as-failed check
+                                                                     ;; traceback
+                                                                     "Some error"
+                                                                     ;; processed-in
+                                                                     0.1)
                 (unless pending-dists
                   (ultralisp/builder::prepare-pending-dists)
                   (ultralisp/builder::build-prepared-dists))
@@ -225,11 +225,11 @@
                       (let ((another-check (make-check new-source :via-cron)))
                     
                         ;; Now we emulate a situation when second check also failed   
-                        (ultralisp/pipeline/checking::update-check-as-failed2 another-check
-                                                                              ;; traceback
-                                                                              "Another error"
-                                                                              ;; processed-in
-                                                                              0.1)
+                        (ultralisp/pipeline/checking::update-check-as-failed another-check
+                                                                             ;; traceback
+                                                                             "Another error"
+                                                                             ;; processed-in
+                                                                             0.1)
                         (unless pending-dists
                           (ultralisp/builder::prepare-pending-dists)
                           (ultralisp/builder::build-prepared-dists))

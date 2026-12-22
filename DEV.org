@@ -8,6 +8,15 @@ Then open Emacs:
 
 qlot exec ros emacs
 
+With Nix, launch Emacs in the terminal from the development shell:
+
+#+begin_src shell
+nix develop -c ultralisp-emacs
+#+end_src
+
+This uses your existing Qlot, Roswell and Emacs. The launcher configures
+the Lisp subprocess to find the pinned Nix ~libev~ before loading Ultralisp.
+
 
 Open SLY, and do:
 

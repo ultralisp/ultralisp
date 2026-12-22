@@ -12,4 +12,4 @@ Commit the fixture in a dedicated schema and use separate connections for the op
 
 After the operation, read the check on a fresh connection and assert that the failure was persisted.
 
-In `perform-remotely`, carry the failure data out of the per-check `with-connection` with a non-local exit. The exit rolls back any commands already applied in that transaction. Call `update-check-as-failed2` after the exit so its separate connection can acquire the row lock.
+In `perform-remotely`, carry the failure data out of the per-check `with-connection` with a non-local exit. The exit rolls back any commands already applied in that transaction. Call `update-check-as-failed` after the exit so its separate connection can acquire the row lock.
