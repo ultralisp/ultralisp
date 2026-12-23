@@ -1,7 +1,7 @@
 # dist http://dist.ultralisp.org/ 20250607045000
-dist http://dist.ultralisp.org/ 20260502003000
+dist http://dist.ultralisp.org/ 20261223105000
 
-github quickdist ultralisp/quickdist :ref 25e59421058d6827aa12f33d13a2e889a46300a4
+github quickdist ultralisp/quickdist :ref fcbad9097beaa1f74a07ecbcea4f796ad00862c4
 
 # To make log4slime work also for SLY
 # github log4cl 40ants/log4cl :branch support-sly
@@ -43,7 +43,7 @@ github cl-gearman svetlyak40wt/cl-gearman :branch patches
 
 # Until this PR will be merged:
 # https://github.com/thephoeron/cl-isaac/pull/13
-github cl-isaac svetlyak40wt/cl-isaac :branch fix-value-1-error
+# github cl-isaac svetlyak40wt/cl-isaac :branch fix-value-1-error
 
 
 # Until we solve https://github.com/fukamachi/qlot/issues/265
@@ -63,4 +63,8 @@ github dref melisgl/dref :ref a798af7c9cfdbe8f54c6e513dd17431ca9313e60
 # https://ultralisp.org/projects/Lisp-Stat/statistics из-за которого падает загрузка data-frame
 # с ошибкой:
 # No package named STREAMING-STATISTICS
-ql data-frame
+# ql data-frame
+
+# Until this issue will be resolved:
+# https://github.com/ultralisp/ultralisp/issues/350
+ql ironclad

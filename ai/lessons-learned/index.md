@@ -10,6 +10,7 @@ Each file in this directory covers one concrete lesson. Files are named descript
 | [log-info-not-format.md](log-info-not-format.md) | Use `log:info` instead of `format t` |
 | [asdf-log4cl.md](asdf-log4cl.md) | ASDF package-inference + log4cl dependency |
 | [flet-vs-labels.md](flet-vs-labels.md) | `labels` for mutual references, not `flet` |
+| [named-local-functions-in-backtraces.md](named-local-functions-in-backtraces.md) | Name middleware and callbacks with `flet` for readable backtraces |
 | [clos-late-binding.md](clos-late-binding.md) | CLOS method late binding / shadowing |
 | [testing-private-functions.md](testing-private-functions.md) | Exporting `%private` symbols for testing |
 | [paren-safety.md](paren-safety.md) | Avoiding paren mismatch errors |
@@ -41,6 +42,7 @@ Each file in this directory covers one concrete lesson. Files are named descript
 | [mito-migrations-schema.md](mito-migrations-schema.md) | Keep `db/schema.sql` in sync with migrations |
 | [postgres-row-lock-regression.md](postgres-row-lock-regression.md) | Reproduce PostgreSQL row lock conflicts across two connections |
 | [quickdist-babel-octet-stream.md](quickdist-babel-octet-stream.md) | Use an explicit octet stream for archive contents |
+| [reblocks-persistent-sessions.md](reblocks-persistent-sessions.md) | Verify session persistence across separate middleware instances |
 
 ---
 

@@ -1,23 +1,16 @@
 (defpackage #:ultralisp-test/github/webhook
   (:use #:cl
         #:rove)
-  (:import-from #:hamcrest/rove
-                #:has-slots
-                #:has-length
-                #:assert-that
-                #:contains
-                #:has-type)
   (:import-from #:ultralisp-test/utils
                 #:with-test-db)
   (:import-from #:ultralisp/models/project
                 #:make-project-from-url
-                #:project-sources
-                #:make-github-project)
+                #:project-sources)
   (:import-from #:ultralisp/github/webhook
                 #:process-payload)
   (:import-from #:ultralisp/models/check
-                #:source-checks
-                #:get-project-checks)
+                #:get-type
+                #:source-checks)
   (:import-from #:ultralisp/sources/setup
                 #:setup-sources))
 (in-package #:ultralisp-test/github/webhook)
@@ -41,8 +34,8 @@
                                              :moderator nil))
              (sources (project-sources project)))
 
-        (assert-that sources
-                     (has-length 1))
+        (ok (= (length sources) 1)
+            "The project has one source")
         
         ;; Delete :added check because while it is there a new check cannot be created.
         (mapcar #'mito:delete-dao
@@ -50,13 +43,13 @@
 
         (let* ((source (first sources))
                (dists (ultralisp/models/dist-source:source->dists source)))
-          (assert-that dists
-                       (has-length 1)))
+          (ok (= (length dists) 1)
+              "The source belongs to one distribution"))
 
         (ok (process-payload payload))
 
         (loop for source in sources
               for checks = (source-checks source)
-              do (assert-that checks
-                              (contains (has-slots 'ultralisp/models/check::type
-                                                   :via-webhook))))))))
+              do (ok (equal (mapcar #'get-type checks)
+                            '(:via-webhook))
+                     "The source has exactly one webhook check"))))))

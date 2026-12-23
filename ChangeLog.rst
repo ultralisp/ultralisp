@@ -2,6 +2,12 @@
  ChangeLog
 ===========
 
+1.34.0 (2026-12-23)
+===================
+
+* Keep users signed in across deployments by storing login sessions in PostgreSQL.
+* When a page action expires after a deployment, the page reloads and the user stays signed in.
+
 1.33.3 (2026-12-22)
 ===================
 
