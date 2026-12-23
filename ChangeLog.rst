@@ -2,6 +2,11 @@
  ChangeLog
 ===========
 
+1.34.1 (2026-12-23)
+===================
+
+* Fix distribution indexes that treated conditional ASDF dependencies as required.
+
 1.34.0 (2026-12-23)
 ===================
 
