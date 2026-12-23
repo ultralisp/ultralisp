@@ -24,6 +24,8 @@
   (:import-from #:reblocks/server
                 #:insert-middleware)
   (:import-from #:reblocks/session)
+  (:import-from #:reblocks/session/postgres
+                #:make-postgres-store)
   (:import-from #:reblocks-ui2/themes/api
                 #:current-theme)
   (:import-from #:reblocks-ui2/themes/tailwind
@@ -302,6 +304,7 @@
 
 
 (defun start (&key (debug t)
+                (secure-session-cookie t)
                 (port 8080)
                 (interface "localhost")
                 ;; (server-type :woo)
@@ -313,6 +316,7 @@
   ;; But hunchentoot was broken recently:
   ;; https://github.com/fukamachi/clack/issues/186
   (let ((args (list :debug debug
+                    :secure-session-cookie secure-session-cookie
                     :port port
                     :interface interface
                     :server-type server-type)))
@@ -398,6 +402,10 @@
     (apply #'reblocks/server:start
            :apps '(app)
            :server-class 'ultralisp-server
+           :persistent-session-store
+           (make-postgres-store
+            (lambda ()
+              (ultralisp/db:connect :cached nil)))
            args)
     
     (log:info "DONE")
@@ -406,7 +414,7 @@
     (values)))
 
 
-(defun start-outside-docker (&key (port 8081))
+(defun start-outside-docker (&key (port 8081) (debug t))
   "This helper to start Ultralisp in the REPL started outside of Docker.
 
    First, start Postgres, Gearman and Worker in the Docker Compose:
@@ -443,7 +451,7 @@
   (setf cl-fad::*default-template*
         "/tmp/ultralisp/temp-%")
 
-  (start :port port)
+  (start :port port :debug debug :secure-session-cookie nil)
 
   ;; TODO: think how to redesing Ultralisp logging
   ;; collection to use 40ANTS-LOGGING (https://40ants.com/logging/).

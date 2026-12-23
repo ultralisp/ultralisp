@@ -1,5 +1,7 @@
 (defpackage #:ultralisp/cron
   (:use #:cl)
+  (:import-from #:reblocks/session/postgres
+                #:delete-expired-sessions)
   (:import-from #:cl-cron)
   (:import-from #:log)
   (:import-from #:slynk-api)
@@ -110,6 +112,10 @@
 
 (deftask remove-old-checks ()
   (mito:execute-sql "DELETE FROM public.check2 WHERE processed_at < now() - '180 day'::interval"))
+
+
+(deftask remove-expired-sessions ()
+  (delete-expired-sessions mito:*connection*))
 
 
 (deftask build-dists (:need-connection nil)
@@ -310,6 +316,10 @@
                            :hash-key 'remove-old-checks
                            :step-min 60)
     
+    (cl-cron:make-cron-job 'remove-expired-sessions
+                          :hash-key 'remove-expired-sessions
+                          :step-min 60)
+
     ;; Run every 5 minutes
     (cl-cron:make-cron-job 'build-dists
                            :hash-key 'build-dists

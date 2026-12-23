@@ -1,15 +1,15 @@
 ("quicklisp" .
  (:class qlot/source/dist:source-dist
   :initargs (:distribution "https://beta.quicklisp.org/dist/quicklisp.txt" :%version :latest)
-  :version "2026-01-01"))
+  :version "2026-11-29"))
 ("ultralisp" .
  (:class qlot/source/dist:source-dist
-  :initargs (:distribution "https://dist.ultralisp.org/" :%version "20260502003000")
-  :version "20260502003000"))
+  :initargs (:distribution "https://dist.ultralisp.org/" :%version "20261223105000")
+  :version "20261223105000"))
 ("quickdist" .
  (:class qlot/source/github:source-github
-  :initargs (:repos "ultralisp/quickdist" :ref "25e59421058d6827aa12f33d13a2e889a46300a4" :branch nil :tag nil)
-  :version "github-25e59421058d6827aa12f33d13a2e889a46300a4"))
+  :initargs (:repos "ultralisp/quickdist" :ref "fcbad9097beaa1f74a07ecbcea4f796ad00862c4" :branch nil :tag nil)
+  :version "github-fcbad9097beaa1f74a07ecbcea4f796ad00862c4"))
 ("slynk" .
  (:class qlot/source/github:source-github
   :initargs (:repos "svetlyak40wt/sly" :ref nil :branch "patches" :tag nil)
@@ -18,10 +18,6 @@
  (:class qlot/source/github:source-github
   :initargs (:repos "svetlyak40wt/cl-gearman" :ref nil :branch "patches" :tag nil)
   :version "github-a4d2ebbd1b05670ac712b8ac623bf6b916fa526e"))
-("cl-isaac" .
- (:class qlot/source/github:source-github
-  :initargs (:repos "svetlyak40wt/cl-isaac" :ref nil :branch "fix-value-1-error" :tag nil)
-  :version "github-5194fce4ddf3dcc992984df509a11b594e6ff45d"))
 ("mgl-pax" .
  (:class qlot/source/github:source-github
   :initargs (:repos "melisgl/mgl-pax" :ref "7534964eea17906757c0499c165be164d6996217" :branch nil :tag nil)
@@ -34,7 +30,7 @@
  (:class qlot/source/github:source-github
   :initargs (:repos "melisgl/dref" :ref "a798af7c9cfdbe8f54c6e513dd17431ca9313e60" :branch nil :tag nil)
   :version "github-a798af7c9cfdbe8f54c6e513dd17431ca9313e60"))
-("data-frame" .
+("ironclad" .
  (:class qlot/source/ql:source-ql
   :initargs (:%version :latest)
-  :version "ql-2026-01-01"))
+  :version "ql-2024-10-12"))

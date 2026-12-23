@@ -31,6 +31,7 @@
                 #:make-lock)
   (:export
    #:with-transaction
+   #:connect
    #:with-connection
    #:connect-toplevel
    #:with-lock
