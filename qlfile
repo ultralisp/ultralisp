@@ -1,7 +1,7 @@
 # dist http://dist.ultralisp.org/ 20250607045000
 dist http://dist.ultralisp.org/ 20261223105000
 
-github quickdist ultralisp/quickdist :ref 103e69678fde8ef5f5ae2aa762521a9d1ad69e86
+github quickdist ultralisp/quickdist :ref c4d81462e3b36de178a5c55afea2a18f721b706d
 
 # To make log4slime work also for SLY
 # github log4cl 40ants/log4cl :branch support-sly
