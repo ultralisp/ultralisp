@@ -66,7 +66,8 @@
    #:start
    #:*cron-jobs-hash*
    #:get-time-of-the-next-check
-   #:simulate-cron))
+   #:simulate-cron)
+  (:import-from #:ultralisp/oci-source))
 (in-package #:ultralisp/cron)
 
 
@@ -131,6 +132,10 @@
   (with-connection ()
     (build-prepared-dists))
   (log:info "Building a new version if needed DONE"))
+
+(deftask check-oci ()
+  (with-lock ("check-oci")
+    (ultralisp/oci-source:poll)))
 
 
 (defun get-time-of-the-next-check (source)
@@ -324,6 +329,7 @@
     (cl-cron:make-cron-job 'build-dists
                            :hash-key 'build-dists
                            :step-min 5)
+    (cl-cron:make-cron-job 'check-oci :hash-key 'check-oci :step-min 5)
   
     ;; Every 15 minutes we'll create checks for project which need it
     (cl-cron:make-cron-job 'create-cron-checks

@@ -1,0 +1,44 @@
+# Publishing Quicklisp distributions from OCI
+
+In the server startup code, configure one trusted public HTTPS namespace and
+a list of packages with exact tags. For example, given a repository at
+`registry.example.org/libs/my-lib` with a tag `20240503-8514d8e`, use
+
+```lisp
+(ultralisp/oci-source:configure "https://registry.example.org/libs"
+                                '(("my-lib" "20240503-8514d8e")))
+```
+
+The ordinary scheduler checks these tags every five minutes. Pass an empty
+list to disable checks. Configuration and cached release rows live in the
+server process. Restarting it requires configuring the source again and
+rebuilds the cache. The uploader retains the published archives.
+
+Use only sources you trust. A worker loads the ASDF definitions in each
+package. Public GHCR repositories use anonymous pull tokens. Other registries
+must allow anonymous HTTPS reads.
+
+A single manifest can have an empty config. Each gzip tar layer must have
+one top-level directory and contain only regular files and directories.
+For an index, supply one universal manifest and optional platform manifests.
+Matching overlays apply in increasing order of specificity, with repeated
+layer digests applied once. The selectors are `os`, `architecture`,
+`os.version` and the `dev.common-lisp.implementation` annotation.
+Custom named overlays are excluded.
+
+The service publishes `oci-sbcl.txt` and `oci-ccl.txt` plus variants for
+platforms and implementations discovered in the index, for example
+`oci-linux-amd64-sbcl.txt`. Each points to standard versioned Quicklisp
+indexes. Archives for an identical package and ordered layer list are shared.
+
+## Offline demo
+
+With the test dependencies and GNU tar available, run these forms from the
+project's Qlot environment. The tests create a local OCICL archive, build a
+Quickdist release, verify the resulting tarball and metadata, and simulate
+three registry polls with a change to an existing tag.
+
+```lisp
+(asdf:load-system "ultralisp-test/oci")
+(rove:run "ultralisp-test/oci")
+```

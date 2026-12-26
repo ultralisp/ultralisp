@@ -74,7 +74,8 @@
   (:import-from #:ultralisp/models/dist-source
                 #:dist->sources)
   (:export #:build
-           #:build-pending-dists))
+           #:build-pending-dists
+           #:write-quicklisp-index))
 (in-package #:ultralisp/builder)
 
 
@@ -110,16 +111,9 @@
              :version (get-new-version-number)))
 
 
-(defun create-metadata-for (dist path &key (version-number (dist-quicklisp-version dist)))
-  "This function writes a Quicklisp compatible metadata describing all
-   project sources included into the dist."
-  (log:info "Creating metadata for version" version-number "of" dist)
-  
-  (let* ((sources (dist->sources dist :enabled t))
-         ;; TODO: remove, seems we don't need this anymore
-         ;; (projects (remove-if-not 'get-release-info all-projects))
-         (dist-name (ultralisp/models/dist:dist-name dist))
-         (base-url (remove-last-slash (get-base-url)))
+(defun write-quicklisp-index (dist-name version-number path rows)
+  "Write release and system records for one distribution snapshot."
+  (let* ((base-url (remove-last-slash (get-base-url)))
          (template-data (list :name dist-name
                               :version version-number
                               :base-url base-url))
@@ -134,20 +128,20 @@
                                path)))
            (to-string (obj)
              (format nil "~A" obj))
-           
+
            (write-file (filename content &key
-                                         (if-exists :supersede))
+                                           (if-exists :supersede))
              (log:info "Writing file" filename)
              (write-string-into-file content filename
                                      :if-exists if-exists
                                      :if-does-not-exist :create)
              (values filename)))
-      
+
       (write-file (make-path "~A.txt" dist-name)
                   dist-info-content)
       (write-file (make-path "~A/~A/distinfo.txt" dist-name version-number)
                   dist-info-content)
-      
+
       (loop with release-path = (-> "~A/~A/releases.txt"
                                     (make-path dist-name version-number)
                                     (delete-file-if-exists)
@@ -157,9 +151,7 @@
                                     (delete-file-if-exists)
                                     (write-file *systems-header-line*))
             with *print-pretty* = nil
-            for source in sources
-            for release-info = (source-release-info source)
-            for systems-info = (source-systems-info source)
+            for (release-info . systems-info) in rows
             ;; This protect us from sources which are enabled but not having release-info for some reason
             when (and release-info
                       systems-info)
@@ -170,6 +162,13 @@
                  (write-file systems-path
                              (to-string system-info)
                              :if-exists :append))))))
+
+(defun create-metadata-for (dist path &key (version-number (dist-quicklisp-version dist)))
+  (log:info "Creating metadata for version" version-number "of" dist)
+  (write-quicklisp-index (ultralisp/models/dist:dist-name dist) version-number path
+                         (loop for source in (dist->sources dist :enabled t)
+                               collect (cons (source-release-info source)
+                                             (source-systems-info source)))))
 
 
 (defun prepare-dist (dist)

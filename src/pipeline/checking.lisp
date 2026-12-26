@@ -101,7 +101,10 @@
   (:export
    #:perform-pending-checks
    #:perform
-   #:perform-remotely))
+   #:perform-remotely
+   #:build-oci-archive)
+  (:import-from #:ultralisp/oci-archive)
+  (:import-from #:ultralisp/oci))
 (in-package #:ultralisp/pipeline/checking)
 
 
@@ -282,6 +285,10 @@
                                               :ignore-filename-p ignore-filename-p)))
     (mapcar #'transform-to-ultralisp-systems-info
             systems)))
+
+(defun build-oci-archive (repo name layers url)
+  (ultralisp/utils:with-tmp-directory (tmp)
+    (ultralisp/oci-archive:build-archive tmp repo name layers url #'ultralisp/oci:registry-get)))
 
 
 (defcommand update-check-as-successful2 (check processed-in)
