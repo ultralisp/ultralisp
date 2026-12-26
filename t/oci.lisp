@@ -101,7 +101,7 @@
              (let ((consumer (layer "oci-consumer"
                                     "(asdf:defsystem \"oci-consumer\" :defsystem-depends-on (\"oci-extension\"))"))
                    (extension (layer "oci-extension"
-                                     "(asdf:defsystem \"oci-extension\" :depends-on (\"oci-helper\")
+                                     "(asdf:defsystem \"oci-extension\" :depends-on (\"oci-helper\" \"babel\")
                                         :perform (asdf:load-op (op c) (pushnew :oci-extension-loaded *features*)))"))
                    (helper (layer "oci-helper" "(asdf:defsystem \"oci-helper\")")))
                (let ((archive
@@ -116,6 +116,7 @@
                                 (t (error "Unneeded package ~A" repo))))
                         '(("oci-extension" "extension" ("plugin"))
                           ("oci-helper" "helper" ("support"))
+                          ("babel" "already-loaded" ("other-version"))
                           ("unused" "unused" ("unused"))))))
                  (ok (member :oci-extension-loaded *features*))
                  (ok (equal (reverse fetched) '(("consumer" "base") ("extension" "plugin")

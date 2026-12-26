@@ -21,11 +21,15 @@
 
 (defun definition-searcher (tmp project packages get)
   "Let ASDF request supplied build dependencies lazily, including transitive ones."
-  (let ((paths (make-hash-table :test 'equal)))
+  ;; Quickdist temporarily clears ASDF's registry. Do not redefine libraries
+  ;; already running in the worker when an extension depends on them.
+  (let ((loaded (asdf:already-loaded-systems))
+        (paths (make-hash-table :test 'equal)))
     (lambda (system)
       (let* ((primary (asdf:primary-system-name system))
              (entry (assoc primary packages :test #'string-equal)))
-        (when (and entry (not (string-equal primary project)))
+        (when (and entry (not (string-equal primary project))
+                   (not (member primary loaded :test #'string-equal)))
           (or (gethash primary paths)
               (destructuring-bind (name repo layers) entry
                 (let* ((dir (merge-pathnames (format nil "dependencies/~A/" name) tmp))

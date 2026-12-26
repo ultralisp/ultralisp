@@ -19,7 +19,8 @@ irrelevant. When ASDF requests a system while reading a definition, the
 worker looks up its primary name in the supplied packages and unpacks its
 selected layers in a separate temporary directory. The extension and its
 dependencies are available for that build without becoming part of the
-consumer archive. The package should contain a matching primary .asd file
+consumer archive. Libraries already loaded by the worker keep their versions.
+The package should contain a matching primary .asd file
 at its root after stripping the archive prefix.
 
 Use only sources you trust. A worker loads the ASDF definitions in each
