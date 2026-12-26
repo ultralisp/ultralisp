@@ -114,16 +114,22 @@
                     for repo = (format nil "~A/~A" (string-right-trim "/" url) (package-path name))
                     collect (list repo name (manifest repo tag)))))
         (dolist (target (targets (mapcar #'third entries)))
-          (let ((rows
-                  (loop for (repo name image) in entries
-                        for layers = (layer-plan image target (lambda (ref)
-                                                                (check-digest ref)
-                                                                (manifest repo ref)))
-                        for key = (cons name layers)
-                        do (unless layers (error "Missing layers for ~A" name))
-                           (mapc #'check-digest layers)
-                        collect (or (gethash key cache)
-                                    (setf (gethash key cache) (funcall build repo name layers))))))
+          ;; Resolve the entire target before dispatch so input order is irrelevant.
+          (let* ((packages
+                   (loop for (repo name image) in entries
+                         for layers = (layer-plan image target
+                                                  (lambda (ref)
+                                                    (check-digest ref)
+                                                    (manifest repo ref)))
+                         do (unless layers (error "Missing layers for ~A" name))
+                            (mapc #'check-digest layers)
+                         collect (list name repo layers)))
+                 (rows
+                   (loop for (name repo layers) in packages
+                         for key = (cons name layers)
+                         collect (or (gethash key cache)
+                                     (setf (gethash key cache)
+                                           (funcall build repo name layers packages))))))
             (funcall publish target rows)))))))
 
 (defun unpack-layer (bytes file destination)

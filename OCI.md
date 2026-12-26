@@ -14,6 +14,14 @@ list to disable checks. Configuration and cached release rows live in the
 server process. Restarting it requires configuring the source again and
 rebuilds the cache. The uploader retains the published archives.
 
+List ASDF build extensions alongside the packages that use them. Order is
+irrelevant. When ASDF requests a system while reading a definition, the
+worker looks up its primary name in the supplied packages and unpacks its
+selected layers in a separate temporary directory. The extension and its
+dependencies are available for that build without becoming part of the
+consumer archive. The package should contain a matching primary .asd file
+at its root after stripping the archive prefix.
+
 Use only sources you trust. A worker loads the ASDF definitions in each
 package. Public GHCR repositories use anonymous pull tokens. Other registries
 must allow anonymous HTTPS reads.

@@ -43,8 +43,8 @@
              (babel:string-to-octets
               (format nil "{\"config\":{},\"layers\":[{\"digest\":\"sha256:~A\"}]}"
                       (make-string 64 :initial-element revision))))
-           (build (repo name layers)
-             (declare (ignore repo name))
+           (build (repo name layers packages)
+             (ok (equal packages (list (list name repo layers))))
              (incf builds)
              layers)
            (publish (target rows)
@@ -83,3 +83,42 @@
                (unpack-layer (archive-bytes archive) tar (merge-pathnames "check/" base))
                (ok (probe-file (merge-pathnames "check/my-lib.asd" base)))))
         (uiop:delete-directory-tree base :validate t :if-does-not-exist :ignore)))))
+
+(deftest supplied-definition-dependencies
+  (uiop:with-temporary-file (:pathname tar :stream stream :direction :output)
+    (close stream)
+    (let* ((tmp (uiop:ensure-directory-pathname (format nil "~A-dir" tar)))
+           (output (merge-pathnames "build/" tmp))
+           (fetched nil)
+           (*features* (copy-list *features*)))
+      (flet ((layer (name definition)
+               (let ((path (merge-pathnames (format nil "~A/~A.asd" name name) tmp)))
+                 (ensure-directories-exist path)
+                 (alexandria:write-string-into-file definition path)
+                 (uiop:run-program (list "tar" "-czf" (namestring tar) "-C" (namestring tmp) name))
+                 (alexandria:read-file-into-byte-vector tar))))
+        (unwind-protect
+             (let ((consumer (layer "oci-consumer"
+                                    "(asdf:defsystem \"oci-consumer\" :defsystem-depends-on (\"oci-extension\"))"))
+                   (extension (layer "oci-extension"
+                                     "(asdf:defsystem \"oci-extension\" :depends-on (\"oci-helper\")
+                                        :perform (asdf:load-op (op c) (pushnew :oci-extension-loaded *features*)))"))
+                   (helper (layer "oci-helper" "(asdf:defsystem \"oci-helper\")")))
+               (let ((archive
+                       (build-archive
+                        output "consumer" "oci-consumer" '("base") "https://example.org/archive"
+                        (lambda (repo kind digest)
+                          (declare (ignore kind))
+                          (push (list repo digest) fetched)
+                          (cond ((equal repo "consumer") consumer)
+                                ((equal repo "extension") extension)
+                                ((equal repo "helper") helper)
+                                (t (error "Unneeded package ~A" repo))))
+                        '(("oci-extension" "extension" ("plugin"))
+                          ("oci-helper" "helper" ("support"))
+                          ("unused" "unused" ("unused"))))))
+                 (ok (member :oci-extension-loaded *features*))
+                 (ok (equal (reverse fetched) '(("consumer" "base") ("extension" "plugin")
+                                                ("helper" "support"))))
+                 (ok (not (search "oci-extension.asd" (first (archive-row archive)))))))
+          (uiop:delete-directory-tree tmp :validate t :if-does-not-exist :ignore))))))

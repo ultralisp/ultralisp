@@ -12,13 +12,36 @@
    (bytes :initarg :bytes :reader archive-bytes)
    (row :initarg :row :reader archive-row)))
 
-(defun build-archive (tmp repo name layers url get)
-  "Run in a disposable worker. ASDF files can execute code."
-  (let ((project (merge-pathnames (format nil "~A/" name) tmp))
-        (file (merge-pathnames "layer.tar.gz" tmp)))
-    (ensure-directories-exist project)
+(defun unpack-package (dir repo layers get)
+  (ensure-directories-exist dir)
+  (let ((file (merge-pathnames "layer.tar.gz" (uiop:pathname-parent-directory-pathname dir))))
     (dolist (digest layers)
-      (unpack-layer (funcall get repo "blobs" digest) file project))
+      (unpack-layer (funcall get repo "blobs" digest) file dir)))
+  dir)
+
+(defun definition-searcher (tmp project packages get)
+  "Let ASDF request supplied build dependencies lazily, including transitive ones."
+  (let ((paths (make-hash-table :test 'equal)))
+    (lambda (system)
+      (let* ((primary (asdf:primary-system-name system))
+             (entry (assoc primary packages :test #'string-equal)))
+        (when (and entry (not (string-equal primary project)))
+          (or (gethash primary paths)
+              (destructuring-bind (name repo layers) entry
+                (let* ((dir (merge-pathnames (format nil "dependencies/~A/" name) tmp))
+                       (file (merge-pathnames (format nil "~A.asd" primary) dir)))
+                  (unpack-package dir repo layers get)
+                  (setf (gethash primary paths)
+                        (or (probe-file file)
+                            (error "No ~A.asd in supplied package ~A" primary repo)))))))))))
+
+(defun build-archive (tmp repo name layers url get &optional packages)
+  "Run in a disposable worker. ASDF files can execute code."
+  (let* ((project (unpack-package (merge-pathnames (format nil "~A/" name) tmp)
+                                  repo layers get))
+         (asdf:*system-definition-search-functions*
+           (cons (definition-searcher tmp name packages get)
+                 asdf:*system-definition-search-functions*)))
     (let* ((systems (or (quickdist:make-systems-info project)
                         (error "No ASDF systems in ~A" repo)))
            (release (quickdist:make-archive project name (quickdist:get-system-files systems)

@@ -23,11 +23,11 @@
   "Enable polling of one trusted public repository. Pass NIL packages to disable."
   (setf *source* (when packages (list url packages))))
 
-(defun make-release (repo name layers)
+(defun make-release (repo name layers packages)
   (let* ((digest (sha256 (babel:string-to-octets (format nil "~{~A~}" layers))))
          (key (format nil "/archive/oci/~A/" (subseq digest 7)))
          (url (concatenate 'string (remove-last-slash (get-base-url)) (string-right-trim "/" key)))
-         (archive (submit-task 'build-oci-archive :args (list repo name layers url))))
+         (archive (submit-task 'build-oci-archive :args (list repo name layers url packages))))
     (with-tmp-directory (tmp)
       (let ((file (merge-pathnames (file-namestring (archive-name archive)) tmp)))
         (ensure-directories-exist file)

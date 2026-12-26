@@ -286,9 +286,9 @@
     (mapcar #'transform-to-ultralisp-systems-info
             systems)))
 
-(defun build-oci-archive (repo name layers url)
+(defun build-oci-archive (repo name layers url packages)
   (ultralisp/utils:with-tmp-directory (tmp)
-    (ultralisp/oci-archive:build-archive tmp repo name layers url #'ultralisp/oci:registry-get)))
+    (ultralisp/oci-archive:build-archive tmp repo name layers url #'ultralisp/oci:registry-get packages)))
 
 
 (defcommand update-check-as-successful2 (check processed-in)
