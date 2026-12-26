@@ -47,7 +47,10 @@
                 #:make-check)
   (:import-from #:ultralisp/models/versioned
                 #:refetch
-                #:object-version))
+                #:object-version)
+  (:import-from #:ultralisp/uploader/fake)
+  (:import-from #:ultralisp/uploader/base #:make-uploader)
+  (:import-from #:ultralisp/variables #:get-dist-dir))
 (in-package #:ultralisp-test/pipeline)
 
 
@@ -207,3 +210,15 @@
                 (ok (null (source-last-check-failed source-v2)))
                 ;; nor an old source version (but we have to fetch updated obj from db):
                 (ok (null (source-last-check-failed (refetch source-v1))))))))))))
+
+(deftest local-upload-preserves-archive-path
+  (ultralisp/utils:with-tmp-directory (tmp)
+    (let ((file (merge-pathnames "project.tgz" tmp))
+          (root (merge-pathnames "dist/" tmp)))
+      (ensure-directories-exist file)
+      (with-open-file (out file :direction :output)
+        (write-string "archive" out))
+      (cl-mock:with-mocks ()
+        (cl-mock:answer (get-dist-dir) root)
+        (funcall (make-uploader :fake :quicklisp) file "/archive/oci/abc/"))
+      (ok (probe-file (merge-pathnames "archive/oci/abc/project.tgz" root))))))
