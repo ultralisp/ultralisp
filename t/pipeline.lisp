@@ -228,17 +228,18 @@
 
 (deftest oci-upload-cleans-worker-directory
   (dolist (fail '(nil t))
-    (let ((dir nil)
+    (let ((name (string-downcase (symbol-name (gensym "oci-upload-"))))
+          (dir nil)
           (uploaded nil)
           (zs3:*credentials* :test))
       (cl-mock:with-mocks ()
         (cl-mock:answer ultralisp/oci:registry-get
                         (let ((layer (fourth cl-mock:*arguments*)))
                           (setf dir (uiop:pathname-directory-pathname layer))
-                          (let ((asd (merge-pathnames "root/project.asd" dir)))
+                          (let ((asd (merge-pathnames (format nil "root/~A.asd" name) dir)))
                             (ensure-directories-exist asd)
                             (with-open-file (out asd :direction :output)
-                              (write-string "(asdf:defsystem \"project\")" out))
+                              (format out "(asdf:defsystem ~S)" name))
                             (uiop:run-program (list "tar" "-czf" (namestring layer)
                                                     "-C" (namestring dir) "root")))))
         (cl-mock:answer (ultralisp/variables:get-s3-bucket) "test")
@@ -248,12 +249,12 @@
                           (when fail (error "Upload failed"))))
         (flet ((run-job ()
                  (ultralisp/pipeline/checking:build-oci-archive
-                  "repo" "project" '("base") "url" nil "/archive/oci/abc/" :s3)))
+                  "repo" name '("base") "url" nil "/archive/oci/abc/" :s3)))
           (if fail
               (ok (handler-case (progn (run-job) nil)
                     (simple-error (e) (equal (princ-to-string e) "Upload failed")))
                   "Propagate the upload failure")
-              (ok (search "project url/" (first (run-job)))))))
+              (ok (search (format nil "~A url/" name) (first (run-job)))))))
       (ok uploaded)
       (ok (and uploaded (not (probe-file uploaded))))
       (ok (not (probe-file dir))))))
