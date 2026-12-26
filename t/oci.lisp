@@ -1,8 +1,9 @@
 (defpackage #:ultralisp-test/oci
   (:use #:cl #:rove)
+  (:import-from #:quickdist)
   (:import-from #:ultralisp/oci #:refresh #:layer-plan #:package-path)
   (:import-from #:ultralisp/oci #:unpack-layer)
-  (:import-from #:ultralisp/oci-archive #:build-archive #:archive-row #:archive-bytes))
+  (:import-from #:ultralisp/oci-archive #:build-archive))
 (in-package #:ultralisp-test/oci)
 
 (deftest exact-tags
@@ -71,17 +72,23 @@
              (ensure-directories-exist source)
              (alexandria:write-string-into-file "(asdf:defsystem \"my-lib\")" source)
              (uiop:run-program (list "tar" "-czf" (namestring tar) "-C" (namestring base) root))
-             (let* ((archive (build-archive output "repo" "my-lib" '("base")
-                                            "https://example.org/archive"
-                                            (lambda (&rest args)
-                                              (declare (ignore args))
-                                              (alexandria:read-file-into-byte-vector tar))))
-                    (row (archive-row archive)))
+             (multiple-value-bind (row path)
+                 (build-archive output "repo" "my-lib" '("base")
+                                "https://example.org/archive"
+                                (lambda (repo kind digest file)
+                                  (declare (ignore repo kind digest))
+                                  (uiop:copy-file tar file)))
                (ok (search "my-lib https://example.org/archive/" (first row)))
                (ok (search "my-lib.asd" (first row)))
                (ok (search "my-lib my-lib my-lib" (second row)))
-               (unpack-layer (archive-bytes archive) tar (merge-pathnames "check/" base))
-               (ok (probe-file (merge-pathnames "check/my-lib.asd" base)))))
+               (ok (every #'stringp row))
+               (ok (probe-file path))
+               (unpack-layer path (merge-pathnames "check/" base))
+               (ok (probe-file (merge-pathnames "check/my-lib.asd" base)))
+               (let* ((dir (merge-pathnames "check/" base))
+                      (reference (quickdist:make-archive dir "my-lib" '("my-lib.asd")
+                                                         base "https://example.org")))
+                 (ok (search (quickdist:get-content-sha1 reference) (first row))))))
         (uiop:delete-directory-tree base :validate t :if-does-not-exist :ignore)))))
 
 (deftest supplied-definition-dependencies
@@ -107,13 +114,15 @@
                (let ((archive
                        (build-archive
                         output "consumer" "oci-consumer" '("base") "https://example.org/archive"
-                        (lambda (repo kind digest)
+                        (lambda (repo kind digest file)
                           (declare (ignore kind))
                           (push (list repo digest) fetched)
-                          (cond ((equal repo "consumer") consumer)
-                                ((equal repo "extension") extension)
-                                ((equal repo "helper") helper)
-                                (t (error "Unneeded package ~A" repo))))
+                          (alexandria:write-byte-vector-into-file
+                           (cond ((equal repo "consumer") consumer)
+                                 ((equal repo "extension") extension)
+                                 ((equal repo "helper") helper)
+                                 (t (error "Unneeded package ~A" repo)))
+                           file :if-exists :supersede))
                         '(("oci-extension" "extension" ("plugin"))
                           ("oci-helper" "helper" ("support"))
                           ("babel" "already-loaded" ("other-version"))
@@ -121,5 +130,5 @@
                  (ok (member :oci-extension-loaded *features*))
                  (ok (equal (reverse fetched) '(("consumer" "base") ("extension" "plugin")
                                                 ("helper" "support"))))
-                 (ok (not (search "oci-extension.asd" (first (archive-row archive)))))))
+                 (ok (not (search "oci-extension.asd" (first archive))))))
           (uiop:delete-directory-tree tmp :validate t :if-does-not-exist :ignore))))))

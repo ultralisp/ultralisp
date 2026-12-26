@@ -286,9 +286,16 @@
     (mapcar #'transform-to-ultralisp-systems-info
             systems)))
 
-(defun build-oci-archive (repo name layers url packages)
+(defun build-oci-archive (repo name layers url packages key uploader-type)
   (ultralisp/utils:with-tmp-directory (tmp)
-    (ultralisp/oci-archive:build-archive tmp repo name layers url #'ultralisp/oci:registry-get packages)))
+    (multiple-value-bind (row path)
+        (ultralisp/oci-archive:build-archive tmp repo name layers url
+                                             #'ultralisp/oci:registry-get packages)
+      ;; Finish the upload before the temporary directory is removed.
+      ;; Only the release and system records cross the Gearman connection.
+      (let ((ultralisp/uploader/base:*uploader-type* uploader-type))
+        (upload path :quicklisp key))
+      row)))
 
 
 (defcommand update-check-as-successful2 (check processed-in)

@@ -5,7 +5,7 @@
   (:import-from #:ironclad)
   (:import-from #:babel)
   (:import-from #:dexador)
-  (:export #:refresh #:package-path #:layer-plan #:registry-get #:sha256 #:unpack-layer)
+  (:export #:refresh #:package-path #:layer-plan #:registry-get #:sha256 #:digest-octets #:unpack-layer)
   (:import-from #:alexandria))
 (in-package #:ultralisp/oci)
 
@@ -18,7 +18,17 @@
   (concatenate 'string "sha256:"
                (ironclad:byte-array-to-hex-string (ironclad:digest-sequence :sha256 bytes))))
 
-(defun registry-get (repository kind reference)
+(defun digest-octets (algorithm input &optional output)
+  "Consume a binary stream once, optionally teeing it to OUTPUT."
+  (let ((digest (ironclad:make-digest algorithm))
+        (buffer (make-array 65536 :element-type '(unsigned-byte 8))))
+    (loop for end = (read-sequence buffer input)
+          until (zerop end)
+          do (ironclad:update-digest digest buffer :end end)
+             (when output (write-sequence buffer output :end end)))
+    (ironclad:byte-array-to-hex-string (ironclad:produce-digest digest))))
+
+(defun registry-get (repository kind reference &optional file)
   "Fetch a public manifest or blob. Always check content-addressed responses."
   (multiple-value-bind (match parts)
       (cl-ppcre:scan-to-strings "^https://([A-Za-z0-9.-]+(?::[0-9]+)?)/([a-z0-9._/-]+)\\z" repository)
@@ -32,10 +42,18 @@
         (let* ((auth (format nil "https://ghcr.io/token?service=ghcr.io&scope=repository:~A:pull" path))
                (token (gethash "token" (yason:parse (dexador:get auth)))))
           (push (cons "Authorization" (format nil "Bearer ~A" token)) headers)))
-      (let ((bytes (dexador:get url :headers headers :force-binary t)))
-        (when (and (find #\: reference) (not (equal reference (sha256 bytes))))
-          (error "Digest mismatch for ~A" url))
-        bytes))))
+      (if file
+          (with-open-stream (input (dexador:get url :headers headers :force-binary t
+                                                    :want-stream t :keep-alive nil))
+            (with-open-file (out file :direction :output :if-exists :supersede
+                                      :element-type '(unsigned-byte 8))
+              (unless (equal reference (concatenate 'string "sha256:" (digest-octets :sha256 input out)))
+                (error "Digest mismatch for ~A" url)))
+            file)
+          (let ((bytes (dexador:get url :headers headers :force-binary t)))
+            (when (and (find #\: reference) (not (equal reference (sha256 bytes))))
+              (error "Digest mismatch for ~A" url))
+            bytes)))))
 
 (defun dimensions (descriptor)
   (let ((platform (gethash "platform" descriptor))
@@ -132,9 +150,8 @@
                                            (funcall build repo name layers packages))))))
             (funcall publish target rows)))))))
 
-(defun unpack-layer (bytes file destination)
+(defun unpack-layer (file destination)
   "Strip one archive root regardless of tag. Accept only files and directories."
-  (alexandria:write-byte-vector-into-file bytes file :if-exists :supersede)
   (ensure-directories-exist destination)
   (flet ((listing (flags)
            (uiop:run-program (list "tar" flags (namestring file)) :output :lines)))
