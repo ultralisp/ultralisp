@@ -27,6 +27,16 @@ Use only sources you trust. A worker loads the ASDF definitions in each
 package. Public GHCR repositories use anonymous pull tokens. Other registries
 must allow anonymous HTTPS reads.
 
+The worker uploads each archive before returning its index records over
+Gearman. With local storage, the worker and server must share the distribution
+directory. With S3, configure the worker for the same bucket and grant it
+permission to write archives. Limit that access to the archive prefix because
+the worker executes code from the supplied packages.
+
+The worker streams downloads and checksums. It removes its temporary build
+directory when the upload finishes or raises an error. A forced process
+termination can leave temporary files behind.
+
 A single manifest can have an empty config. Each gzip tar layer must have
 one top-level directory and contain only regular files and directories.
 For an index, supply one universal manifest and optional platform manifests.
