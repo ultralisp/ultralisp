@@ -1,5 +1,5 @@
 # dist http://dist.ultralisp.org/ 20250607045000
-dist http://dist.ultralisp.org/ 20261223105000
+dist http://dist.ultralisp.org/ 20261224192000
 
 github quickdist ultralisp/quickdist :ref c4d81462e3b36de178a5c55afea2a18f721b706d
 
@@ -64,7 +64,3 @@ github dref melisgl/dref :ref a798af7c9cfdbe8f54c6e513dd17431ca9313e60
 # с ошибкой:
 # No package named STREAMING-STATISTICS
 # ql data-frame
-
-# Until this issue will be resolved:
-# https://github.com/ultralisp/ultralisp/issues/350
-ql ironclad
