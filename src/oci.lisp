@@ -1,0 +1,172 @@
+(defpackage #:ultralisp/oci
+  (:use #:cl)
+  (:import-from #:yason)
+  (:import-from #:cl-ppcre)
+  (:import-from #:ironclad)
+  (:import-from #:babel)
+  (:import-from #:dexador)
+  (:export #:refresh #:package-path #:layer-plan #:registry-get #:sha256 #:digest-octets #:unpack-layer)
+  (:import-from #:alexandria))
+(in-package #:ultralisp/oci)
+
+(defun package-path (name)
+  (unless (cl-ppcre:scan "^[a-z0-9][a-z0-9._+-]*\\z" name)
+    (error "Invalid OCI package ~S" name))
+  (cl-ppcre:regex-replace-all "\\+" name "-plus-"))
+
+(defun sha256 (bytes)
+  (concatenate 'string "sha256:"
+               (ironclad:byte-array-to-hex-string (ironclad:digest-sequence :sha256 bytes))))
+
+(defun digest-octets (algorithm input &optional output)
+  "Consume a binary stream once, optionally teeing it to OUTPUT."
+  (let ((digest (ironclad:make-digest algorithm))
+        (buffer (make-array 65536 :element-type '(unsigned-byte 8))))
+    (loop for end = (read-sequence buffer input)
+          until (zerop end)
+          do (ironclad:update-digest digest buffer :end end)
+             (when output (write-sequence buffer output :end end)))
+    (ironclad:byte-array-to-hex-string (ironclad:produce-digest digest))))
+
+(defun registry-get (repository kind reference &optional file)
+  "Fetch a public manifest or blob. Always check content-addressed responses."
+  (multiple-value-bind (match parts)
+      (cl-ppcre:scan-to-strings "^https://([A-Za-z0-9.-]+(?::[0-9]+)?)/([a-z0-9._/-]+)\\z" repository)
+    (unless (and match (not (search ".." repository)))
+      (error "Invalid registry URL ~S" repository))
+    (let* ((host (aref parts 0))
+           (path (aref parts 1))
+           (url (format nil "https://~A/v2/~A/~A/~A" host path kind reference))
+           (headers '(("Accept" . "application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/octet-stream"))))
+      (when (equal host "ghcr.io")
+        (let* ((auth (format nil "https://ghcr.io/token?service=ghcr.io&scope=repository:~A:pull" path))
+               (token (gethash "token" (yason:parse (dexador:get auth)))))
+          (push (cons "Authorization" (format nil "Bearer ~A" token)) headers)))
+      (if file
+          (with-open-stream (input (dexador:get url :headers headers :force-binary t
+                                                    :want-stream t :keep-alive nil))
+            (with-open-file (out file :direction :output :if-exists :supersede
+                                      :element-type '(unsigned-byte 8))
+              (unless (equal reference (concatenate 'string "sha256:" (digest-octets :sha256 input out)))
+                (error "Digest mismatch for ~A" url)))
+            file)
+          (let ((bytes (dexador:get url :headers headers :force-binary t)))
+            (when (and (find #\: reference) (not (equal reference (sha256 bytes))))
+              (error "Digest mismatch for ~A" url))
+            bytes)))))
+
+(defun dimensions (descriptor)
+  (let ((platform (gethash "platform" descriptor))
+        (annotations (gethash "annotations" descriptor)))
+    (list (when platform (gethash "os" platform))
+          (when platform (gethash "architecture" platform))
+          (when platform (gethash "os.version" platform))
+          (when annotations (gethash "dev.common-lisp.implementation" annotations)))))
+
+(defun automatic-p (descriptor)
+  (let* ((annotations (gethash "annotations" descriptor))
+         (name (and annotations (gethash "dev.common-lisp.overlay.name" annotations))))
+    (destructuring-bind (os arch version lisp) (dimensions descriptor)
+      (declare (ignore version))
+      (or (null name)
+          (string-equal name (format nil "~{~A~^-~}" (remove nil (list os arch lisp))))))))
+
+(defun layer-plan (image target fetch)
+  "Select generic layers first. Self-contained overlays repeat the source."
+  (let ((descriptors (gethash "manifests" image)))
+    (labels ((matches (descriptor)
+               (and (automatic-p descriptor)
+                    (every (lambda (need have) (or (null need) (and have (string-equal need have))))
+                           (dimensions descriptor) (or target '(nil nil nil nil)))))
+             (specificity (descriptor) (count-if #'identity (dimensions descriptor)))
+             (layers (manifest)
+               (loop for layer in (gethash "layers" manifest)
+                     collect (gethash "digest" layer))))
+      (unless descriptors (return-from layer-plan (layers image)))
+      (let ((selected (stable-sort (remove-if-not #'matches (copy-list descriptors))
+                                   #'< :key #'specificity)))
+        (unless (and selected (zerop (specificity (first selected))))
+          (error "Missing universal OCI source"))
+        (remove-duplicates
+         (loop for item in selected append (layers (funcall fetch (gethash "digest" item))))
+         :test #'equal :from-end t)))))
+
+(defun targets (images)
+  (let ((platforms nil) (lisps (list "sbcl" "ccl")))
+    (dolist (image images)
+      (dolist (item (gethash "manifests" image))
+        (when (automatic-p item)
+          (destructuring-bind (os arch version lisp) (dimensions item)
+            (when lisp (pushnew lisp lisps :test #'equal))
+            (when (or os arch version)
+              (pushnew (list os arch version) platforms :test #'equal))))))
+    (loop for platform in (cons '(nil nil nil) platforms)
+          append (loop for lisp in lisps collect (append platform (list lisp))))))
+
+(defun check-digest (digest)
+  (unless (and (stringp digest) (cl-ppcre:scan "^sha256:[a-f0-9]{64}\\z" digest))
+    (error "Expected a SHA256 OCI descriptor, got ~S" digest)))
+
+(defun refresh (url packages get build publish &optional (cache (make-hash-table :test 'equal)))
+  "Resolve each exact tag once per poll. Cache successful builds by ordered layers."
+  (unless (and packages
+               (every (lambda (pair)
+                        (and (listp pair) (= 2 (length pair))
+                             (every #'stringp pair)
+                             (package-path (first pair))
+                             (cl-ppcre:scan "^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}\\z" (second pair))
+                             (not (string-equal "latest" (second pair)))))
+                      packages)
+               (= (length packages) (length (remove-duplicates packages :key #'first :test #'equal))))
+    (error "Expected unique packages with exact OCI tags"))
+  (let ((manifests (make-hash-table :test 'equal)))
+    (labels ((manifest (repo ref)
+               (let ((key (list repo ref)))
+                 (or (gethash key manifests)
+                     (setf (gethash key manifests)
+                           (yason:parse (babel:octets-to-string
+                                         (funcall get repo "manifests" ref)
+                                         :encoding :utf-8)))))))
+      (let ((entries
+              (loop for (name tag) in packages
+                    for repo = (format nil "~A/~A" (string-right-trim "/" url) (package-path name))
+                    collect (list repo name (manifest repo tag)))))
+        (dolist (target (targets (mapcar #'third entries)))
+          ;; Resolve the entire target before dispatch so input order is irrelevant.
+          (let* ((packages
+                   (loop for (repo name image) in entries
+                         for layers = (layer-plan image target
+                                                  (lambda (ref)
+                                                    (check-digest ref)
+                                                    (manifest repo ref)))
+                         do (unless layers (error "Missing layers for ~A" name))
+                            (mapc #'check-digest layers)
+                         collect (list name repo layers)))
+                 (rows
+                   (loop for (name repo layers) in packages
+                         for key = (cons name layers)
+                         collect (or (gethash key cache)
+                                     (setf (gethash key cache)
+                                           (funcall build repo name layers packages))))))
+            (funcall publish target rows)))))))
+
+(defun unpack-layer (file destination)
+  "Strip one archive root regardless of tag. Accept only files and directories."
+  (ensure-directories-exist destination)
+  (flet ((listing (flags)
+           (uiop:run-program (list "tar" flags (namestring file)) :output :lines)))
+    (let* ((names (listing "-tzf"))
+           (details (listing "-tvzf"))
+           (root (and names (first (uiop:split-string (first names) :separator "/")))))
+      (unless (and root (plusp (length root))
+                   (= (length names) (length details))
+                   (every (lambda (line) (and (plusp (length line)) (find (char line 0) "-d"))) details)
+                   (every (lambda (name)
+                            (let ((parts (uiop:split-string name :separator "/")))
+                              (and (equal root (first parts))
+                                   (not (member ".." parts :test #'equal))
+                                   (not (find #\\ name)))))
+                          names))
+        (error "Invalid OCI archive layout")))
+    (uiop:run-program (list "tar" "-xzf" (namestring file) "--strip-components=1"
+                            "-C" (namestring destination)))))

@@ -101,7 +101,10 @@
   (:export
    #:perform-pending-checks
    #:perform
-   #:perform-remotely))
+   #:perform-remotely
+   #:build-oci-archive)
+  (:import-from #:ultralisp/oci-archive)
+  (:import-from #:ultralisp/oci))
 (in-package #:ultralisp/pipeline/checking)
 
 
@@ -282,6 +285,17 @@
                                               :ignore-filename-p ignore-filename-p)))
     (mapcar #'transform-to-ultralisp-systems-info
             systems)))
+
+(defun build-oci-archive (repo name layers url packages key uploader-type)
+  (ultralisp/utils:with-tmp-directory (tmp)
+    (multiple-value-bind (row path)
+        (ultralisp/oci-archive:build-archive tmp repo name layers url
+                                             #'ultralisp/oci:registry-get packages)
+      ;; Finish the upload before the temporary directory is removed.
+      ;; Only the release and system records cross the Gearman connection.
+      (let ((ultralisp/uploader/base:*uploader-type* uploader-type))
+        (upload path :quicklisp key))
+      row)))
 
 
 (defcommand update-check-as-successful2 (check processed-in)

@@ -2,6 +2,9 @@
   (:use #:cl
         #:rove)
   (:import-from #:cl-mock)
+  (:import-from #:zs3)
+  (:import-from #:ultralisp/oci)
+  (:import-from #:ultralisp/uploader/s3)
   (:import-from #:mito)
   (:import-from #:mito.dao)
   (:import-from #:ultralisp/db)
@@ -47,7 +50,10 @@
                 #:make-check)
   (:import-from #:ultralisp/models/versioned
                 #:refetch
-                #:object-version))
+                #:object-version)
+  (:import-from #:ultralisp/uploader/fake)
+  (:import-from #:ultralisp/uploader/base #:make-uploader)
+  (:import-from #:ultralisp/variables #:get-dist-dir))
 (in-package #:ultralisp-test/pipeline)
 
 
@@ -207,3 +213,48 @@
                 (ok (null (source-last-check-failed source-v2)))
                 ;; nor an old source version (but we have to fetch updated obj from db):
                 (ok (null (source-last-check-failed (refetch source-v1))))))))))))
+
+(deftest local-upload-preserves-archive-path
+  (ultralisp/utils:with-tmp-directory (tmp)
+    (let ((file (merge-pathnames "project.tgz" tmp))
+          (root (merge-pathnames "dist/" tmp)))
+      (ensure-directories-exist file)
+      (with-open-file (out file :direction :output)
+        (write-string "archive" out))
+      (cl-mock:with-mocks ()
+        (cl-mock:answer (get-dist-dir) root)
+        (funcall (make-uploader :fake :quicklisp) file "/archive/oci/abc/"))
+      (ok (probe-file (merge-pathnames "archive/oci/abc/project.tgz" root))))))
+
+(deftest oci-upload-cleans-worker-directory
+  (dolist (fail '(nil t))
+    (let ((name (string-downcase (symbol-name (gensym "oci-upload-"))))
+          (dir nil)
+          (uploaded nil)
+          (zs3:*credentials* :test))
+      (cl-mock:with-mocks ()
+        (cl-mock:answer ultralisp/oci:registry-get
+                        (let ((layer (fourth cl-mock:*arguments*)))
+                          (setf dir (uiop:pathname-directory-pathname layer))
+                          (let ((asd (merge-pathnames (format nil "root/~A.asd" name) dir)))
+                            (ensure-directories-exist asd)
+                            (with-open-file (out asd :direction :output)
+                              (format out "(asdf:defsystem ~S)" name))
+                            (uiop:run-program (list "tar" "-czf" (namestring layer)
+                                                    "-C" (namestring dir) "root")))))
+        (cl-mock:answer (ultralisp/variables:get-s3-bucket) "test")
+        (cl-mock:answer zs3:put-object
+                        (progn
+                          (setf uploaded (probe-file (first cl-mock:*arguments*)))
+                          (when fail (error "Upload failed"))))
+        (flet ((run-job ()
+                 (ultralisp/pipeline/checking:build-oci-archive
+                  "repo" name '("base") "url" nil "/archive/oci/abc/" :s3)))
+          (if fail
+              (ok (handler-case (progn (run-job) nil)
+                    (simple-error (e) (equal (princ-to-string e) "Upload failed")))
+                  "Propagate the upload failure")
+              (ok (search (format nil "~A url/" name) (first (run-job)))))))
+      (ok uploaded)
+      (ok (and uploaded (not (probe-file uploaded))))
+      (ok (not (probe-file dir))))))

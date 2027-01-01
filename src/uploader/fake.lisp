@@ -9,19 +9,18 @@
                 #:get-clpi-dist-dir)
   (:import-from #:log)
   (:import-from #:ultralisp/utils
-                #:walk-dir
-                #:relative-path))
+                #:walk-dir))
 (in-package #:ultralisp/uploader/fake)
 
 
 (defmethod make-uploader ((type (eql :fake)) repo-type)
   (lambda (dir-or-file destination-path &key only-files)
-    (let* ((destination-path (relative-path
+    (let* ((destination-path (uiop:merge-pathnames*
+                              (subseq destination-path 1)
                               (uiop:ensure-directory-pathname
                                (ecase repo-type
                                  (:quicklisp (get-dist-dir))
-                                 (:clpi (get-clpi-dist-dir))))
-                              destination-path))
+                                 (:clpi (get-clpi-dist-dir))))))
            (need-to-upload-p
              (make-files-inclusion-checker only-files)))
       (walk-dir (dir-or-file absolute relative)

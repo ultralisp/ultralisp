@@ -16,6 +16,7 @@
                "ultralisp-test/models/source"
                "ultralisp-test/models/dist-source"
                "ultralisp-test/github/webhook"
+               "ultralisp-test/oci"
                "ultralisp-test/pipeline"
                "ultralisp-test/db")
   :perform (test-op (op c)
